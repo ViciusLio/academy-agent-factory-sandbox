@@ -1,7 +1,7 @@
 """Role 3 (rules): decides if a pull request from an agent branch is allowed to continue. No model, no network, no workspace.
 
 Rules for a PR whose head branch starts with `agent/`:
- 1. every changed file is ADDED (no edits, no deletions) and its path is on the allow-list (sources/<name>.yml, requests/<id>.yml);
+ 1. every changed file is ADDED (no edits, no deletions) and its path is on the allow-list (sources/<name>.yml, spaces/<name>.yml, requests/<id>.yml);
  2. exactly two files: one source card and one request card;
  3. the request is approved (status + approval.by), its id matches the table name and the branch name;
  4. the source card in the request is the same as the file in sources/ and passes check_card (the job's own check).
@@ -11,16 +11,19 @@ In the workflow this file is taken from the BASE branch (not from the PR) and it
 """
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import yaml
 
+NAME_OK = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from change_lib import BRANCH_PREFIX, path_allowed  # noqa: E402
 from sources_lib import check_card  # noqa: E402
+from space_lib import check_space  # noqa: E402
 
 
 def evaluate(changes, read, head_ref):
@@ -33,6 +36,8 @@ def evaluate(changes, read, head_ref):
             bad.append(f"{path}: only added files are allowed for agent PRs (status {status})")
         if not path_allowed(path):
             bad.append(f"{path}: path is not on the allow-list")
+    if any(p.startswith("spaces/") for _, p in changes):
+        return bad + evaluate_space(changes, read, head_ref)
     sources = [p for _, p in changes if p.startswith("sources/")]
     requests_ = [p for _, p in changes if p.startswith("requests/")]
     if len(changes) != 2 or len(sources) != 1 or len(requests_) != 1:
@@ -60,6 +65,45 @@ def evaluate(changes, read, head_ref):
         bad.append("branch name does not match the request id")
     if req.get("source") != card:
         bad.append("the source card differs from the one inside the approved request")
+    return bad
+
+
+def evaluate_space(changes, read, head_ref):
+    """Rules for a PR that adds a Genie space: one space card + one request card, approved, every table has a source card."""
+    spaces = [p for _, p in changes if p.startswith("spaces/")]
+    requests_ = [p for _, p in changes if p.startswith("requests/")]
+    if len(changes) != 2 or len(spaces) != 1 or len(requests_) != 1:
+        return [f"expected exactly one space card and one request card, got {[p for _, p in changes]}"]
+    try:
+        card = yaml.safe_load(read(spaces[0]))
+        req = yaml.safe_load(read(requests_[0]))
+    except Exception as e:  # noqa: BLE001
+        return [f"cannot read the files as YAML: {type(e).__name__}"]
+    if not isinstance(req, dict) or not isinstance(card, dict):
+        return ["files are not YAML mappings"]
+    bad = []
+    if req.get("status") != "approved" or not (req.get("approval") or {}).get("by"):
+        bad.append("the request is not approved")
+
+    def has_source(t):
+        try:
+            return isinstance(yaml.safe_load(read(f"sources/{t}.yml")), dict)
+        except Exception:  # noqa: BLE001
+            return False
+
+    known = {t for t in (card.get("tables") or []) if isinstance(t, str) and NAME_OK.match(t) and has_source(t)}
+    problems = check_space(card, known)
+    if problems:
+        bad.append(f"space card is not valid: {problems}")
+    name = card.get("name")
+    if spaces[0] != f"spaces/{name}.yml":
+        bad.append("space file name does not match the space name")
+    if requests_[0] != f"requests/{req.get('id')}.yml" or not str(req.get("id", "")).endswith(f"-{name}"):
+        bad.append("request file name or id does not match the space name")
+    if head_ref != BRANCH_PREFIX + str(req.get("id")):
+        bad.append("branch name does not match the request id")
+    if req.get("space") != card or "source" in req:
+        bad.append("the space card differs from the one inside the approved request")
     return bad
 
 

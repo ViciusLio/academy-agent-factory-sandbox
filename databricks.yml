@@ -24,6 +24,10 @@ variables:
     description: Job id of promote_card in the prod target (known after deploying prod). Used by the test target to let the App start it.
     default: "0"
 
+  promote_space_job_id:
+    description: Job id of promote_space in the prod target (known after deploying prod). Used by the test target to let the App start it.
+    default: "0"
+
 permissions:
   - level: CAN_VIEW
     group_name: users

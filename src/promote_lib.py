@@ -39,7 +39,7 @@ def vet_promotion(gh, number, phrase):
     violations = evaluate(changes, lambda path: gh.file_at(path, info["head_sha"]), info["head_ref"])
     if violations:
         raise Refused("rules check failed: " + "; ".join(violations))
-    source_path = next(p for _, p in changes if p.startswith("sources/"))
+    source_path = next(p for _, p in changes if p.startswith(("sources/", "spaces/")))
     request_id = next(p for _, p in changes if p.startswith("requests/"))[len("requests/"):-len(".yml")]
     if not gh.exists(source_path):
         raise Refused("the card is not on the default branch")
@@ -51,12 +51,18 @@ def vet_promotion(gh, number, phrase):
     return card, request_id, info["head_sha"]
 
 
+def what(card, request_id, head_sha):
+    if "questions" in card and "tables" in card:
+        return f"- Genie space `{card['name']}` on tables {', '.join('`'+t+'`' for t in card['tables'])}, request `{request_id}`, commit `{head_sha[:7]}`\n"
+    return f"- Table `{card['name']}` ({card['rows']} synthetic rows), request `{request_id}`, commit `{head_sha[:7]}`\n"
+
+
 def comment_text(card, request_id, head_sha, run_id, status, detail, promoted_by, run_url=None):
     icon = {"passed": "PROMOTED to production", "failed": "PROMOTION FAILED"}.get(status, status.upper())
     return (
         f"**Production run (role 5): {icon}**\n\n"
-        f"- Table `{card['name']}` ({card['rows']} synthetic rows), request `{request_id}`, commit `{head_sha[:7]}`\n"
-        f"- Authorized by: {promoted_by} (typed phrase after the merge); job run id `{run_id}`\n- Result: {detail}\n"
+        + what(card, request_id, head_sha)
+        + f"- Authorized by: {promoted_by} (typed phrase after the merge); job run id `{run_id}`\n- Result: {detail}\n"
         + (f"- Run: {run_url}\n" if run_url else "")
         + "\nThe job ran as the dedicated production service principal, in the prod schema only."
     )
