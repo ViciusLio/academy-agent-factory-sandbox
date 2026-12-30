@@ -3,4 +3,10 @@ resources:
     factory_app:
       name: agent-factory-${bundle.target}
       description: The agent factory App (roles run here). Synthetic data only.
-      source_code_path: ../app
+      source_code_path: ../
+      resources:
+        # The only model the app may query. Changing it here changes the model and the permission together.
+        - name: llm
+          serving_endpoint:
+            name: databricks-qwen3-next-80b-a3b-instruct
+            permission: CAN_QUERY

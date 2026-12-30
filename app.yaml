@@ -1,0 +1,4 @@
+command: ["python", "app/main.py"]
+env:
+  - name: INTAKE_MODEL
+    valueFrom: "llm"
