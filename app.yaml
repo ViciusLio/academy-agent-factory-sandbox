@@ -2,3 +2,7 @@ command: ["python", "app/main.py"]
 env:
   - name: INTAKE_MODEL
     valueFrom: "llm"
+  - name: GITHUB_TOKEN
+    valueFrom: "github-token"
+  - name: GITHUB_REPO
+    value: "ViciusLio/academy-agent-factory-sandbox"
