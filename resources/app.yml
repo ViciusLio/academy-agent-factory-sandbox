@@ -1,0 +1,6 @@
+resources:
+  apps:
+    factory_app:
+      name: agent-factory-${bundle.target}
+      description: The agent factory App (roles run here). Synthetic data only.
+      source_code_path: ../app
