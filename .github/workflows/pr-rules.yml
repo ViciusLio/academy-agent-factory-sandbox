@@ -1,9 +1,12 @@
 name: Rules check (role 3)
 
-# pull_request_target: this workflow file and tools/policy_check.py come from the BASE branch, so a pull request cannot change the rules
-# that judge it. The PR's files are checked out into ./pr and only READ as data: nothing from the PR is executed.
+# Plain pull_request (GitHub blocks pull_request_target on public repositories by default, and no secret is needed here).
+# The checker is taken from the BASE branch (./trusted) and the PR's files are checked out into ./pr and only READ as data.
+# Limit, on purpose written down: the workflow file itself comes from the PR merge commit, so a PR that edits it could skip the step.
+# The agents cannot open such a PR (role 2 and this check both refuse paths outside sources/ and requests/); for human PRs
+# the answer is CODEOWNERS + branch protection (owner's decision).
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
