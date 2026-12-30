@@ -125,7 +125,7 @@ def test_run(body: PR, request: Request):
         raise HTTPException(409, str(e))
     except Exception as e:  # noqa: BLE001 - GitHub errors (for example 404 for an unknown PR) must not become a bare 500
         code = getattr(getattr(e, "response", None), "status_code", None)
-        raise HTTPException(404 if code == 404 else 502, f"could not read the pull request from GitHub (status {code})")
+        raise HTTPException(404 if code == 404 else 502, f"could not read the pull request from GitHub (status {code}, {type(e).__name__})")
     for rid, r in RUNS.items():
         if r["pr"] == body.pr and r["sha"] == sha:
             return {"run_id": rid, "reused": True}
@@ -167,7 +167,7 @@ def promote_run(body: Promote, request: Request):
         raise HTTPException(409, str(e))
     except Exception as e:  # noqa: BLE001
         code = getattr(getattr(e, "response", None), "status_code", None)
-        raise HTTPException(404 if code == 404 else 502, f"could not read the pull request from GitHub (status {code})")
+        raise HTTPException(404 if code == 404 else 502, f"could not read the pull request from GitHub (status {code}, {type(e).__name__})")
     for rid, r in PROMOS.items():
         if r["pr"] == body.pr and r["sha"] == sha:
             return {"run_id": rid, "reused": True}
