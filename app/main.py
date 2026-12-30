@@ -17,6 +17,7 @@ from pydantic import BaseModel
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import change_lib as C  # noqa: E402
 import intake_flow as F  # noqa: E402
+import promote_lib as PR  # noqa: E402
 import trial_lib as T  # noqa: E402
 from intake_lib import MODEL_SYSTEM  # noqa: E402
 
@@ -73,7 +74,7 @@ class Value(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "app": "agent-factory", "roles_ready": ["intake", "change", "test"], "model_configured": bool(os.getenv("INTAKE_MODEL")), "github_configured": bool(os.getenv("GITHUB_TOKEN"))}
+    return {"status": "ok", "app": "agent-factory", "roles_ready": ["intake", "change", "test", "promote"], "model_configured": bool(os.getenv("INTAKE_MODEL")), "github_configured": bool(os.getenv("GITHUB_TOKEN"))}
 
 
 @app.post("/intake/start")
@@ -145,6 +146,49 @@ def test_status(run_id: int):
     status, detail = T.verdict(life, res)
     if status in ("passed", "failed") and not r["comment"]:
         r["comment"] = github().comment(r["pr"], T.comment_text(r["card"], r["sha"], run_id, status, detail, run.run_page_url))
+    return {"status": status, "detail": detail, "comment": r["comment"], "pr": r["pr"]}
+
+
+class Promote(BaseModel):
+    pr: int
+    phrase: str
+
+
+PROMOS = {}  # run_id -> {pr, sha, card, request_id, comment, by}
+
+
+@app.post("/promote/run")
+def promote_run(body: Promote, request: Request):
+    """Role 5: needs a merged agent PR, a PASSED test for the same commit and the typed phrase. Starts the prod job (dedicated SP)."""
+    gh = github()
+    try:
+        card, request_id, sha = PR.vet_promotion(gh, body.pr, body.phrase)
+    except C.Refused as e:
+        raise HTTPException(409, str(e))
+    except Exception as e:  # noqa: BLE001
+        code = getattr(getattr(e, "response", None), "status_code", None)
+        raise HTTPException(404 if code == 404 else 502, f"could not read the pull request from GitHub (status {code})")
+    for rid, r in PROMOS.items():
+        if r["pr"] == body.pr and r["sha"] == sha:
+            return {"run_id": rid, "reused": True}
+    job_id = int(os.environ["PROMOTE_JOB_ID"])
+    run = workspace().jobs.run_now(job_id=job_id, job_parameters={"card_b64": T.card_param(card)})
+    PROMOS[run.run_id] = {"pr": body.pr, "sha": sha, "card": card, "request_id": request_id, "comment": None, "by": who(request)}
+    return {"run_id": run.run_id, "reused": False}
+
+
+@app.get("/promote/status/{run_id}")
+def promote_status(run_id: int):
+    r = PROMOS.get(run_id)
+    if not r:
+        raise HTTPException(404, "unknown run")
+    run = workspace().jobs.get_run(run_id)
+    life = run.state.life_cycle_state.value if run.state and run.state.life_cycle_state else "UNKNOWN"
+    res = run.state.result_state.value if run.state and run.state.result_state else None
+    status, detail = T.verdict(life, res)
+    if status in ("passed", "failed") and not r["comment"]:
+        r["comment"] = github().comment(
+            r["pr"], PR.comment_text(r["card"], r["request_id"], r["sha"], run_id, status, detail, r["by"], run.run_page_url))
     return {"status": status, "detail": detail, "comment": r["comment"], "pr": r["pr"]}
 
 

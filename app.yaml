@@ -8,3 +8,5 @@ env:
     value: "ViciusLio/academy-agent-factory-sandbox"
   - name: TEST_JOB_ID
     valueFrom: "test-job"
+  - name: PROMOTE_JOB_ID
+    valueFrom: "promote-job"
