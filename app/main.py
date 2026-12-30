@@ -316,55 +316,84 @@ def propose(body: Session, request: Request):
 
 
 PAGE = r"""<!doctype html><html lang=it><meta charset=utf-8><title>Fabbrica di agenti</title>
-<style>body{font:15px system-ui;max-width:900px;margin:1.5rem auto;padding:0 1rem;color:#14213d}h2{margin:.2rem 0}h3{margin:1.2rem 0 .4rem}
-table{border-collapse:collapse;width:100%}td,th{padding:.45rem .5rem;border-bottom:1px solid #dde;text-align:left;vertical-align:top}th{font-size:.8rem;color:#567}
-button{padding:.4rem .9rem;margin:.2rem .4rem .2rem 0;cursor:pointer}pre{background:#f4f4f4;padding:.7rem;overflow:auto;white-space:pre-wrap;margin:.4rem 0}
-.err{color:#b00}.sys{background:#eef3fb}.tag{display:inline-block;padding:.05rem .5rem;border-radius:1rem;background:#e6ecf7;font-size:.8rem}
-.ok{background:#dff3e3}.bad{background:#fbe0e0}input{width:100%;padding:.5rem;box-sizing:border-box}#wiz{display:none;border:1px solid #c8d3ea;border-radius:.4rem;padding:.7rem;margin:.6rem 0}
-.k{font-size:.8rem;color:#567}</style>
-<h2>Fabbrica di agenti</h2>
-<p class=k>Ogni richiesta passa da cinque ruoli: raccolta, modifica (pull request), regole, test, promozione. Una persona approva scrivendo una frase e unisce su GitHub.</p>
+<style>
+:root{--dark:#030D1E;--mid:#071D38;--blue:#1A7EE0;--gold:#F5B200;--bg:#F3F8FE;--card:#E4EEF9;--gray:#50607A;--ok:#2E9A5A;--warn:#C0392B}
+*{box-sizing:border-box}body{font:15px/1.45 system-ui,Segoe UI,sans-serif;margin:0;background:var(--bg);color:var(--dark)}
+header{background:var(--dark);color:#fff;padding:1rem 1.2rem;border-bottom:4px solid var(--gold)}header h2{margin:0;font-size:1.35rem}header p{margin:.3rem 0 0;color:#b9c8dd;font-size:.85rem}
+main{max-width:980px;margin:0 auto;padding:1rem 1.2rem 3rem}h3{margin:1.4rem 0 .5rem;color:var(--mid)}
+.cards{display:flex;gap:.7rem;flex-wrap:wrap}.new{flex:1 1 200px;text-align:left;background:#fff;border:1px solid #c8d9ee;border-radius:.6rem;padding:.8rem 1rem;cursor:pointer;font:inherit;color:inherit;border-left:4px solid var(--blue)}
+.new:hover{background:var(--card)}.new b{display:block}.new span{font-size:.82rem;color:var(--gray)}
+button{font:inherit;cursor:pointer}.btn{white-space:nowrap;background:var(--blue);color:#fff;border:0;border-radius:.4rem;padding:.45rem .9rem;margin:.2rem .4rem .2rem 0}.btn:hover{background:#1565b8}
+.btn.ghost{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+#wiz{display:none;background:#fff;border:1px solid #c8d9ee;border-radius:.6rem;padding:.9rem;margin:.8rem 0}
+.msg{margin:.4rem 0;padding:.6rem .8rem;border-radius:.4rem;background:var(--card);white-space:pre-wrap}.me{background:#fff7dc;border-left:4px solid var(--gold);margin-left:2rem}
+.sum{background:var(--card);border-radius:.4rem;padding:.7rem .9rem;margin:.4rem 0}.sum h4{margin:.1rem 0 .3rem}.sum .row{margin:.15rem 0}.sum code{display:block;background:#fff;border-radius:.3rem;padding:.3rem .5rem;margin:.2rem 0 .5rem;font-size:.8rem;white-space:pre-wrap}
+.err{color:var(--warn)}input{width:100%;padding:.55rem;border:1px solid #9db6d6;border-radius:.4rem;margin:.4rem 0}
+#bar{display:none;white-space:pre-wrap;margin:.8rem 0 0;padding:.6rem .9rem;border-radius:.4rem;font-size:.9rem}#bar.ok{display:block;background:#e3f4ea;border-left:4px solid var(--ok)}#bar.err{display:block;background:#fbe4e1;border-left:4px solid var(--warn);color:var(--dark)}#bar.k{display:block;background:var(--card)}
+table{border-collapse:collapse;width:100%;background:#fff;border-radius:.5rem;overflow:hidden}th{background:var(--mid);color:#fff;font-size:.8rem;text-align:left;padding:.5rem .6rem}td{padding:.55rem .6rem;white-space:normal;border-bottom:1px solid #dde7f4;vertical-align:top}
+.tag{display:inline-block;padding:.05rem .55rem;border-radius:1rem;background:var(--card);font-size:.78rem;color:var(--mid)}.tag.ok{background:#dff3e3;color:#1b6b3c}.tag.bad{background:#fbe0e0;color:#9a2a1e}.tag.wait{background:#fff1c9;color:#7a5a00}
+.k{font-size:.8rem;color:var(--gray)}a{color:var(--blue)}
+</style>
+<header><h2>Fabbrica di agenti</h2><p>Ogni richiesta passa da cinque ruoli: raccolta, modifica (pull request), regole, test, promozione. Una persona approva scrivendo una frase e unisce su GitHub.</p></header>
+<main>
 <h3>Nuova richiesta</h3>
-<div><button id=t>Una tabella</button><button id=s>Un agente Genie (chat sui dati)</button><button id=d>Una dashboard (3 grafici fissi)</button></div>
-<div id=wiz><div id=out></div><input id=in placeholder=""><button id=go>Invia</button><button id=cancel>Annulla</button></div>
-<h3>Richieste <button id=refresh>Aggiorna</button></h3>
-<div id=msg class=k></div>
+<div class=cards>
+<button class=new id=t><b>Una tabella</b><span>carica dati sintetici in una tabella nuova</span></button>
+<button class=new id=s><b>Un agente Genie</b><span>una chat in linguaggio naturale sui dati</span></button>
+<button class=new id=d><b>Una dashboard</b><span>3 grafici fissi sulle tabelle</span></button>
+</div>
+<div id=wiz><div id=out></div><input id=in placeholder=""><button class=btn id=go>Invia</button><button class="btn ghost" id=cancel>Chiudi</button></div>
+<div id=bar></div>
+<h3>Richieste <button class="btn ghost" id=refresh>Aggiorna</button></h3>
 <table><thead><tr><th>PR</th><th>Cosa</th><th>A che punto è</th><th>Prossimo passo</th></tr></thead><tbody id=rows></tbody></table>
+</main>
 <script>
 let sid=null,mode='idle',base=null;const out=document.getElementById('out'),inp=document.getElementById('in'),wiz=document.getElementById('wiz'),msg=document.getElementById('msg');
 const INTRO={table:'Descrivi con parole tue la tabella che vuoi caricare.',
  space:'Descrivi l\'agente Genie: quali tabelle, e le domande che farà la gente. Esempio: vendite e magazzino, con le vendite per mese, le vendite per città e i 10 prodotti con meno scorta.',
  dashboard:'Descrivi la dashboard: quali tabelle e i 3 grafici che vuoi. Esempio: vendite e magazzino, con le vendite per mese, le vendite per città e i 10 prodotti con meno scorta.'};
 const BASE={table:'/intake/',space:'/space/',dashboard:'/dashboard/'};
-function say(t,c){const p=document.createElement('pre');if(c)p.className=c;p.textContent=t;out.appendChild(p)}
-function note(t,c){msg.textContent=t;msg.className=c||'k'}
+function say(t,c){const p=document.createElement('div');p.className='msg'+(c==='me'?' me':'')+(c==='err'?' err':'');p.textContent=t;out.appendChild(p);p.scrollIntoView({block:'nearest'})}
+const bar=document.getElementById('bar');
+function note(t,c){bar.textContent=t;bar.className=c||'k'}
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
+function summary(rq){const box=el('div','sum');const c=rq.dashboard||rq.space||rq.source;const kind=rq.dashboard?'Dashboard':rq.space?'Agente Genie':'Tabella';
+ box.appendChild(el('h4','',kind+': '+(c.title||c.name)));
+ const row=(k,v)=>{const r=el('div','row');r.appendChild(el('b','',k+': '));r.appendChild(document.createTextNode(v));box.appendChild(r)};
+ row('Responsabile',c.owner);row('A cosa serve',c.description);
+ if(c.tables)row('Tabelle',c.tables.join(', '));
+ if(rq.source){row('Righe sintetiche',String(c.rows));row('Chiave',c.key);row('Dati personali',c.contains_personal_data?'sì':'no');row('Colonne',c.columns.map(x=>x.name+':'+x.type).join(', '))}
+ for(const ch of (c.charts||[])){const r=el('div','row');r.appendChild(el('b','',ch.title+' ('+({bar:'barre',line:'linea',table:'tabella'})[ch.kind]+')'));box.appendChild(r);box.appendChild(el('code','',ch.sql))}
+ for(const q of (c.questions||[])){const r=el('div','row');r.appendChild(el('b','',q.question));box.appendChild(r);box.appendChild(el('code','',q.sql))}
+ box.appendChild(el('div','k','Richiesta '+rq.id));return box}
 async function call(path,body){try{const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  if(!r.ok){note('Errore '+r.status+': '+(await r.text()),'err');return null}return r.json()}catch(e){note('Errore di rete: '+e,'err');return null}}
 async function get(path){try{const r=await fetch(path);if(!r.ok){note('Errore '+r.status+': '+(await r.text()),'err');return null}return r.json()}catch(e){note('Errore di rete: '+e,'err');return null}}
-function begin(k){base=BASE[k];mode='start';sid=null;out.innerHTML='';wiz.style.display='block';inp.placeholder='La tua risposta';say(INTRO[k],'sys');inp.focus()}
+function begin(k){bar.className='';base=BASE[k];mode='start';sid=null;out.innerHTML='';wiz.style.display='block';inp.placeholder='La tua risposta';say(INTRO[k],'sys');inp.focus()}
 document.getElementById('t').onclick=()=>begin('table');document.getElementById('s').onclick=()=>begin('space');document.getElementById('d').onclick=()=>begin('dashboard');
 document.getElementById('cancel').onclick=()=>{wiz.style.display='none';mode='idle'};
 function show(v){sid=v.session;if(v.problems)say('Problemi: '+v.problems.join('; '),'err');if(v.error)say(v.error,'err');
  if(v.status==='collecting'&&v.question){mode='answer';say(v.question.text)}
- else if(v.status==='draft'){mode='approve';say(JSON.stringify(v.request,null,2));say('Per autorizzare il passo successivo scrivi esattamente: '+v.approval_phrase);inp.placeholder='Scrivi qui la frase'}
- else if(v.status==='approved'){mode='done';say('Approvata da '+v.request.approval.by+'. Apro una pull request...');
-  call('/change/propose',{session:sid}).then(c=>{if(c){say('Pull request aperta (non unita): '+c.pr_url+'\nLa richiesta ora compare nella tabella qui sotto.','sys');load()}})}}
-document.getElementById('go').onclick=async()=>{const t=inp.value.trim();if(!t||mode==='idle'||mode==='done')return;inp.value='';say('> '+t);
+ else if(v.status==='draft'){mode='approve';out.appendChild(summary(v.request));say('Controlla la scheda qui sopra. Per autorizzare il passo successivo scrivi esattamente:\n'+v.approval_phrase);inp.placeholder='Scrivi qui la frase di approvazione'}
+ else if(v.status==='approved'){mode='done';inp.disabled=true;say('Approvata da '+v.request.approval.by+'. Apro la pull request...');
+  call('/change/propose',{session:sid}).then(c=>{inp.disabled=false;if(c){wiz.style.display='none';mode='idle';
+   note('Pull request aperta (non unita): '+c.pr_url+'\nCompare nella tabella qui sotto: appena il controllo delle regole è verde premi "Esegui il test".','ok');load()}})}}
+document.getElementById('go').onclick=async()=>{const t=inp.value.trim();if(!t||mode==='idle'||mode==='done')return;inp.value='';say(t,'me');
  const v=mode==='start'?await call(base+'start',{text:t}):mode==='answer'?await call(base+'answer',{session:sid,value:t}):await call(base+'approve',{session:sid,value:t});if(v)show(v)};
 inp.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('go').click()});
-async function poll(path,label){for(let i=0;i<90;i++){const s=await get(path);if(!s)return;if(s.status!=='running'){note(label+': '+(s.status==='passed'?'SUPERATO. Il risultato è anche scritto come commento sulla pull request.':'FALLITO. Guarda il commento sulla pull request.'),s.status==='passed'?'k':'err');load();return}
+async function poll(path,label){for(let i=0;i<90;i++){const s=await get(path);if(!s)return;if(s.status!=='running'){note(label+': '+(s.status==='passed'?'SUPERATO. Il risultato è anche scritto come commento sulla pull request.':'FALLITO. Guarda il commento sulla pull request.'),s.status==='passed'?'ok':'err');load();return}
  note(label+': in corso... (da pochi secondi a qualche minuto)');await new Promise(r=>setTimeout(r,8000))}note(label+': ancora in corso, premi Aggiorna più tardi','err')}
 async function doTest(pr){note('Avvio il test della pull request '+pr+' (solo ambiente di test)...');const r=await call('/test/run',{pr});if(r)poll('/test/status/'+r.run_id,'Test')}
 async function doPromote(pr,rid){const ph=prompt('Per promuovere in produzione scrivi esattamente:\npromuovo '+rid);if(!ph)return;note('Chiedo all\'agente di promozione (controlla unione, test e frase)...');
  const r=await call('/promote/run',{pr,phrase:ph});if(r)poll('/promote/status/'+r.run_id,'Produzione')}
 function cell(t){const d=document.createElement('td');if(typeof t==='string')d.textContent=t;else d.appendChild(t);return d}
-function btn(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
+function btn(label,fn){const b=document.createElement('button');b.className='btn';b.textContent=label;b.onclick=fn;return b}
 function link(url,label){const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=label;return a}
 async function load(){const d=await get('/board');if(!d)return;const tb=document.getElementById('rows');tb.innerHTML='';
  if(!d.rows.length){tb.appendChild(document.createElement('tr')).appendChild(cell('Ancora nessuna richiesta.'));return}
  for(const r of d.rows){const tr=document.createElement('tr');tr.appendChild(cell(link(r.url,'#'+r.pr)));
-  const w=document.createElement('div');w.textContent=r.title.replace(/ \(req-.*\)$/,'');const k=document.createElement('span');k.className='tag';k.textContent=({table:'tabella',space:'agente Genie',dashboard:'dashboard'})[r.kind]||r.kind;w.appendChild(document.createElement('br'));w.appendChild(k);tr.appendChild(cell(w));
-  const s=document.createElement('span');s.className='tag '+(r.stage==='promoted'?'ok':/failed|untested/.test(r.stage)?'bad':'');s.textContent=r.label;tr.appendChild(cell(s));
+  const w=document.createElement('div');w.textContent=r.title.replace(/ \(req-.*\)$/,'').replace(/^(Create dashboard|Create Genie space|Ingest new table) /,'');w.style.fontWeight='600';const k=document.createElement('span');k.className='tag';k.textContent=({table:'tabella',space:'agente Genie',dashboard:'dashboard'})[r.kind]||r.kind;w.appendChild(document.createElement('br'));w.appendChild(k);tr.appendChild(cell(w));
+  const s=document.createElement('span');s.className='tag '+(r.stage==='promoted'?'ok':/failed|untested/.test(r.stage)?'bad':/pending|merged$|tested$/.test(r.stage)?'wait':'');s.textContent=r.label;tr.appendChild(cell(s));
   const a=document.createElement('td');
   if(r.action==='test')a.appendChild(btn('Esegui il test',()=>doTest(r.pr)));
   else if(r.action==='promote')a.appendChild(btn('Promuovi in produzione',()=>doPromote(r.pr,r.request_id)));
