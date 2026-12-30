@@ -1,8 +1,6 @@
+fastapi
+uvicorn
 pyyaml
-pytest
-# role 1 (model call):
 databricks-sdk
 openai
 httpx
-# optional, for networks that inspect TLS:
-truststore
