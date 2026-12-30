@@ -58,3 +58,32 @@ targets:
                 dependencies:
                   - pyyaml
                   - databricks-sdk
+
+        promote_dashboard:
+          name: promote_dashboard_${bundle.target}
+          parameters:
+            - name: dashboard_b64
+              default: ""
+          tasks:
+            - task_key: make_dashboard
+              spark_python_task:
+                python_file: ../src/make_dashboard.py
+                parameters:
+                  - --catalog
+                  - ${var.catalog}
+                  - --schema
+                  - ${resources.schemas.factory.name}
+                  - --target
+                  - ${bundle.target}
+                  - --libdir
+                  - ${workspace.file_path}/src
+                  - --dashboard-b64
+                  - "{{job.parameters.dashboard_b64}}"
+              environment_key: default
+          environments:
+            - environment_key: default
+              spec:
+                environment_version: "2"
+                dependencies:
+                  - pyyaml
+                  - databricks-sdk
