@@ -1,0 +1,21 @@
+id: req-20261230-product_stock
+status: approved
+requested_by: viciuslios@gmail.com
+created: '2026-12-30T13:04:56Z'
+source:
+  name: product_stock
+  owner: warehouse team
+  description: product stock for the warehouse team
+  rows: 120
+  key: sku
+  contains_personal_data: false
+  columns:
+  - name: sku
+    type: string
+  - name: quantity
+    type: int
+  - name: last_counted_date
+    type: date
+approval:
+  by: viciuslios@gmail.com
+  at: '2026-12-30T13:04:56Z'
