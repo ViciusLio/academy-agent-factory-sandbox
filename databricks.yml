@@ -1,0 +1,32 @@
+# Base ingestion bundle of the agent factory sandbox. Synthetic data only. No host, no profile, no secret:
+# pass --profile <your-profile> on the CLI.
+# Adding a table = adding a file in sources/ (see sources/README.md). This file is NOT touched by agents.
+bundle:
+  name: ingest_factory
+
+include:
+  - resources/*.yml
+
+experimental:
+  skip_name_prefix_for_schema: true
+
+variables:
+  catalog:
+    description: Catalog that holds the schema (must already exist). Free Edition writable catalog is `workspace`.
+    default: workspace
+  schema:
+    description: Schema for the ingested tables.
+
+targets:
+  test:
+    mode: development
+    default: true
+    variables:
+      schema: factory_test
+
+  prod:
+    mode: production
+    variables:
+      schema: factory_prod
+    workspace:
+      root_path: ~/.bundle/${bundle.name}/prod
