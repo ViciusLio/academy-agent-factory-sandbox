@@ -96,3 +96,10 @@ def test_name_with_path_tricks_cannot_pass_the_card_check():
 def test_written_source_file_is_the_card_itself():
     files = C.plan_files(copy.deepcopy(REQ))
     assert yaml.safe_load(files["sources/orders.yml"]) == SOURCE
+
+
+def test_existing_request_card_is_not_overwritten_either():
+    gh = FakeGH(existing={"requests/req-20261230-orders.yml"})
+    with pytest.raises(C.Refused):
+        C.propose(copy.deepcopy(REQ), gh)
+    assert gh.calls == []

@@ -62,9 +62,9 @@ def propose(request: dict, gh) -> dict:
     """Create branch, commit the two files, open the PR. `gh` offers: exists(path), default_sha(), create_branch(name, sha),
     put_file(branch, path, text, message), open_pr(branch, title, body). Returns {'branch', 'pr_url'}."""
     files = plan_files(request)
-    table_path = next(p for p in files if p.startswith("sources/"))
-    if gh.exists(table_path):
-        raise Refused(f"{table_path} already exists on the main branch")
+    for path in files:
+        if gh.exists(path):
+            raise Refused(f"{path} already exists on the main branch")
     branch = BRANCH_PREFIX + request["id"]
     gh.create_branch(branch, gh.default_sha())
     for path, text in files.items():
