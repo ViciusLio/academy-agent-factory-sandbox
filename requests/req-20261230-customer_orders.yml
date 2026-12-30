@@ -1,0 +1,21 @@
+id: req-20261230-customer_orders
+status: approved
+requested_by: ViciusLio
+created: '2026-12-30T12:35:10Z'
+source:
+  name: customer_orders
+  owner: sales team
+  description: table of customer orders for the sales team
+  rows: 300
+  key: order_id
+  contains_personal_data: false
+  columns:
+  - name: order_id
+    type: int
+  - name: city
+    type: string
+  - name: amount
+    type: double
+approval:
+  by: ViciusLio
+  at: '2026-12-30T12:35:10Z'
