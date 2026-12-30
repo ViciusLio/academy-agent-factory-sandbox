@@ -6,6 +6,7 @@ bundle:
 
 include:
   - resources/*.yml
+  - targets/*.yml
 
 experimental:
   skip_name_prefix_for_schema: true
@@ -16,6 +17,16 @@ variables:
     default: workspace
   schema:
     description: Schema for the ingested tables.
+  run_as_sp:
+    description: Application ID of the dedicated service principal the prod jobs run as. Passed at deploy time, never written in a file.
+    default: ""
+  promote_job_id:
+    description: Job id of promote_card in the prod target (known after deploying prod). Used by the test target to let the App start it.
+    default: "0"
+
+permissions:
+  - level: CAN_VIEW
+    group_name: users
 
 targets:
   test:
@@ -30,3 +41,5 @@ targets:
       schema: factory_prod
     workspace:
       root_path: ~/.bundle/${bundle.name}/prod
+    run_as:
+      service_principal_name: ${var.run_as_sp}

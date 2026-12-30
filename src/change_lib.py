@@ -155,3 +155,14 @@ class GitHubRepo:
         r = self._r("POST", f"/issues/{int(number)}/comments", json={"body": text})
         r.raise_for_status()
         return r.json()["html_url"]
+
+    def comments(self, number):
+        out, page = [], 1
+        while True:
+            r = self._r("GET", f"/issues/{int(number)}/comments", params={"per_page": 100, "page": page})
+            r.raise_for_status()
+            batch = r.json()
+            out += [c["body"] for c in batch]
+            if len(batch) < 100:
+                return out
+            page += 1
