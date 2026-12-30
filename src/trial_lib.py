@@ -27,8 +27,13 @@ def vet_pr(gh, number):
     violations = evaluate(changes, lambda path: gh.file_at(path, info["head_sha"]), info["head_ref"])
     if violations:
         raise Refused("rules check failed: " + "; ".join(violations))
-    source_path = next(p for _, p in changes if p.startswith("sources/"))
+    source_path = next(p for _, p in changes if p.startswith(("sources/", "spaces/")))
     return yaml.safe_load(gh.file_at(source_path, info["head_sha"])), info["head_sha"]
+
+
+def kind_of(card) -> str:
+    """'space' for a Genie space card, 'table' for a source card."""
+    return "space" if isinstance(card, dict) and "questions" in card and "tables" in card else "table"
 
 
 def card_param(card) -> str:
@@ -44,11 +49,17 @@ def verdict(life_cycle_state, result_state):
     return "failed", f"job ended {life_cycle_state} / {result_state}"
 
 
+def what_line(card):
+    if kind_of(card) == "space":
+        return f"- Genie space `{card['name']}` on tables {', '.join('`'+t+'`' for t in card['tables'])}: created in the test schema, its 3 example queries were run\n"
+    return f"- Table `{card['name']}`, {card['rows']} synthetic rows, key `{card['key']}`\n"
+
+
 def comment_text(card, head_sha, run_id, status, detail, run_url=None):
     icon = {"passed": "PASSED", "failed": "FAILED"}.get(status, status.upper())
     return (
         f"**Test environment run (role 4): {icon}**\n\n"
-        f"- Table `{card['name']}`, {card['rows']} synthetic rows, key `{card['key']}`\n"
+        + what_line(card) +
         f"- Commit tested: `{head_sha[:7]}`; job run id `{run_id}`\n- Result: {detail}\n"
         + (f"- Run: {run_url}\n" if run_url else "")
         + "\nThe test target only. Nothing was done in production. A human decides the merge."

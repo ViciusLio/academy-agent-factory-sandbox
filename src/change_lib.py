@@ -13,9 +13,10 @@ import re
 import yaml
 
 from sources_lib import check_card
+from space_lib import check_space
 
 BRANCH_PREFIX = "agent/"
-ALLOWED = (re.compile(r"^sources/[a-z][a-z0-9_]{0,40}\.yml$"), re.compile(r"^requests/req-\d{8}-[a-z][a-z0-9_]{0,40}\.yml$"))
+ALLOWED = (re.compile(r"^sources/[a-z][a-z0-9_]{0,40}\.yml$"), re.compile(r"^spaces/[a-z][a-z0-9_]{0,40}\.yml$"), re.compile(r"^requests/req-\d{8}-[a-z][a-z0-9_]{0,40}\.yml$"))
 
 
 class Refused(Exception):
@@ -27,18 +28,21 @@ def path_allowed(path: str) -> bool:
 
 
 def plan_files(request: dict) -> dict:
-    """Return {path: text} for the change, or raise Refused. No network."""
+    """Return {path: text} for the change, or raise Refused. No network. A request carries either a `source` (new table)
+    or a `space` (new Genie space), never both."""
     if not isinstance(request, dict) or request.get("status") != "approved" or not (request.get("approval") or {}).get("by"):
         raise Refused("the request is not approved")
-    source = request.get("source")
-    problems = check_card(source)
+    if ("source" in request) == ("space" in request):
+        raise Refused("a request must carry exactly one of: source, space")
+    kind, folder, card = ("source", "sources", request["source"]) if "source" in request else ("space", "spaces", request["space"])
+    problems = check_card(card) if kind == "source" else check_space(card)
     if problems:
-        raise Refused(f"source card is not valid: {problems}")
+        raise Refused(f"{kind} card is not valid: {problems}")
     rid = request.get("id", "")
-    if rid != f"req-{rid[4:12]}-{source['name']}":
-        raise Refused("request id does not match the table name")
+    if rid != f"req-{rid[4:12]}-{card['name']}":
+        raise Refused("request id does not match the card name")
     files = {
-        f"sources/{source['name']}.yml": yaml.safe_dump(source, sort_keys=False),
+        f"{folder}/{card['name']}.yml": yaml.safe_dump(card, sort_keys=False),
         f"requests/{rid}.yml": yaml.safe_dump(request, sort_keys=False),
     }
     for path in files:
@@ -48,11 +52,21 @@ def plan_files(request: dict) -> dict:
 
 
 def pr_body(request: dict) -> str:
-    s = request["source"]
-    return (
+    head = (
         f"Change proposed by the factory agent (role 2) for request `{request['id']}`.\n\n"
         f"- Requested by: {request['requested_by']}\n- Approved by: {request['approval']['by']} at {request['approval']['at']}\n"
-        f"- New table: `{s['name']}` ({s['rows']} synthetic rows, key `{s['key']}`, personal data: {s['contains_personal_data']})\n\n"
+    )
+    if "space" in request:
+        sp = request["space"]
+        return (
+            head + f"- New Genie space: `{sp['name']}` \"{sp['title']}\" on tables {', '.join('`'+t+'`' for t in sp['tables'])}, with 3 example questions\n\n"
+            "Files: one space card and the approved request card. Nothing else is touched.\n"
+            "The agent does not merge. Next: rules check, test run (creates the space in the test schema and runs the 3 queries), "
+            "then a human approves and merges."
+        )
+    s = request["source"]
+    return (
+        head + f"- New table: `{s['name']}` ({s['rows']} synthetic rows, key `{s['key']}`, personal data: {s['contains_personal_data']})\n\n"
         "Files: one source card and the approved request card. Nothing else is touched.\n"
         "The agent does not merge. Next: rules check, test run, then a human approves and merges."
     )
@@ -69,7 +83,8 @@ def propose(request: dict, gh) -> dict:
     gh.create_branch(branch, gh.default_sha())
     for path, text in files.items():
         gh.put_file(branch, path, text, f"agent: add {path} for {request['id']}")
-    url = gh.open_pr(branch, f"Ingest new table {request['source']['name']} ({request['id']})", pr_body(request))
+    what = f"Ingest new table {request['source']['name']}" if "source" in request else f"Create Genie space {request['space']['name']}"
+    url = gh.open_pr(branch, f"{what} ({request['id']})", pr_body(request))
     return {"branch": branch, "pr_url": url}
 
 
@@ -166,3 +181,19 @@ class GitHubRepo:
             if len(batch) < 100:
                 return out
             page += 1
+
+    def source_cards(self):
+        """{table name: card} for every card in sources/ on the default branch (read as data)."""
+        import base64
+
+        r = self._r("GET", "/contents/sources", params={"ref": self.default_branch()})
+        r.raise_for_status()
+        out = {}
+        for item in r.json():
+            if item["type"] == "file" and item["name"].endswith(".yml"):
+                f = self._r("GET", f"/contents/{item['path']}", params={"ref": self.default_branch()})
+                f.raise_for_status()
+                card = yaml.safe_load(base64.b64decode(f.json()["content"]).decode("utf-8"))
+                if isinstance(card, dict) and card.get("name") == item["name"][:-4]:
+                    out[card["name"]] = card
+        return out

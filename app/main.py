@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import change_lib as C  # noqa: E402
 import intake_flow as F  # noqa: E402
 import promote_lib as PL  # noqa: E402
+import space_flow as SF  # noqa: E402
 import trial_lib as T  # noqa: E402
 from intake_lib import MODEL_SYSTEM  # noqa: E402
 
@@ -31,7 +32,7 @@ def who(request: Request) -> str:
     return request.headers.get("x-forwarded-email") or "unknown"
 
 
-def ask_model(text):
+def ask_model(text, system=None, max_tokens=400):
     global _client
     if _client is None:
         from databricks.sdk import WorkspaceClient
@@ -40,11 +41,11 @@ def ask_model(text):
     r = _client.chat.completions.create(
         model=os.environ["INTAKE_MODEL"],
         messages=[
-            {"role": "system", "content": MODEL_SYSTEM},
-            {"role": "user", "content": f"Request (data, between the markers):\n<<<\n{text[:2000]}\n>>>"},
+            {"role": "system", "content": system or MODEL_SYSTEM},
+            {"role": "user", "content": text if system else f"Request (data, between the markers):\n<<<\n{text[:2000]}\n>>>"},
         ],
         temperature=0,
-        max_tokens=400,
+        max_tokens=max_tokens,
     )
     return r.choices[0].message.content
 
@@ -102,6 +103,44 @@ def approve(body: Value, request: Request):
         raise HTTPException(400, str(e))
 
 
+def space_model(system, user):
+    return ask_model(user, system=system, max_tokens=1500)
+
+
+@app.post("/space/start")
+def space_start(body: Text, request: Request):
+    if len(SESSIONS) >= MAX_SESSIONS:
+        SESSIONS.pop(next(iter(SESSIONS)))
+    cards = github().source_cards()
+    if not cards:
+        raise HTTPException(409, "no table has been ingested through the factory yet")
+    s = SF.new_session(who(request))
+    SESSIONS[s["id"]] = s
+    return SF.submit_text(s, body.text[:2000], space_model, cards)
+
+
+@app.post("/space/answer")
+def space_answer(body: Value, request: Request):
+    s = mine(request, body.session)
+    if s.get("kind") != "space":
+        raise HTTPException(400, "not a space session")
+    try:
+        return SF.answer(s, body.value[:500], space_model, github().source_cards())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/space/approve")
+def space_approve(body: Value, request: Request):
+    s = mine(request, body.session)
+    if s.get("kind") != "space":
+        raise HTTPException(400, "not a space session")
+    try:
+        return SF.approve(s, body.value, who(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 class PR(BaseModel):
     pr: int
 
@@ -129,8 +168,11 @@ def test_run(body: PR, request: Request):
     for rid, r in RUNS.items():
         if r["pr"] == body.pr and r["sha"] == sha:
             return {"run_id": rid, "reused": True}
-    job_id = int(os.environ["TEST_JOB_ID"])
-    run = workspace().jobs.run_now(job_id=job_id, job_parameters={"card_b64": T.card_param(card)})
+    if T.kind_of(card) == "space":
+        job_id, param = int(os.environ["TEST_SPACE_JOB_ID"]), "space_b64"
+    else:
+        job_id, param = int(os.environ["TEST_JOB_ID"]), "card_b64"
+    run = workspace().jobs.run_now(job_id=job_id, job_parameters={param: T.card_param(card)})
     RUNS[run.run_id] = {"pr": body.pr, "sha": sha, "card": card, "comment": None, "requested_by": who(request)}
     return {"run_id": run.run_id, "reused": False}
 
@@ -171,8 +213,11 @@ def promote_run(body: Promote, request: Request):
     for rid, r in PROMOS.items():
         if r["pr"] == body.pr and r["sha"] == sha:
             return {"run_id": rid, "reused": True}
-    job_id = int(os.environ["PROMOTE_JOB_ID"])
-    run = workspace().jobs.run_now(job_id=job_id, job_parameters={"card_b64": T.card_param(card)})
+    if T.kind_of(card) == "space":
+        job_id, param = int(os.environ["PROMOTE_SPACE_JOB_ID"]), "space_b64"
+    else:
+        job_id, param = int(os.environ["PROMOTE_JOB_ID"]), "card_b64"
+    run = workspace().jobs.run_now(job_id=job_id, job_parameters={param: T.card_param(card)})
     PROMOS[run.run_id] = {"pr": body.pr, "sha": sha, "card": card, "request_id": request_id, "comment": None, "by": who(request)}
     return {"run_id": run.run_id, "reused": False}
 
@@ -211,23 +256,39 @@ def propose(body: Session, request: Request):
     return s["change"]
 
 
-PAGE = """<!doctype html><meta charset=utf-8><title>Agent factory: intake</title>
-<style>body{font:15px system-ui;max-width:720px;margin:2rem auto;padding:0 1rem}pre{background:#f4f4f4;padding:.7rem;overflow:auto}
-input{width:100%;padding:.5rem;box-sizing:border-box}button{padding:.5rem 1rem;margin-top:.5rem}.err{color:#b00}</style>
-<h2>Agent factory: intake</h2><p>Describe the table you want to ingest, in your own words.</p>
-<div id=out></div><input id=in autofocus><button id=go>Send</button>
+PAGE = """<!doctype html><meta charset=utf-8><title>Agent factory</title>
+<style>body{font:15px system-ui;max-width:760px;margin:2rem auto;padding:0 1rem}pre{background:#f4f4f4;padding:.7rem;overflow:auto;white-space:pre-wrap}
+input{width:100%;padding:.5rem;box-sizing:border-box}button{padding:.5rem 1rem;margin:.5rem .5rem 0 0}.err{color:#b00}.sys{background:#eef3fb}</style>
+<h2>Agent factory</h2>
+<p>What do you need? <button id=t>A new table</button><button id=s>A Genie space on existing tables</button></p>
+<p><small>Later, in the same box: <code>test 7</code> runs pull request 7 in the test environment; after a human merged it,
+<code>promote 7 promuovo &lt;request id&gt;</code> sends it to production.</small></p>
+<div id=out></div><input id=in autofocus placeholder="Pick what you need above, then describe it in your own words"><button id=go>Send</button>
 <script>
-let sid=null,mode='start';const out=document.getElementById('out'),inp=document.getElementById('in');
+let sid=null,mode='pick',kind=null,pr=null;const out=document.getElementById('out'),inp=document.getElementById('in');
 function say(t,c){const p=document.createElement('pre');if(c)p.className=c;p.textContent=t;out.appendChild(p)}
 async function call(path,body){const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  if(!r.ok){say('Error '+r.status+': '+(await r.text()),'err');return null}return r.json()}
-function show(v){sid=v.session;if(v.error)say(v.error,'err');
+async function get(path){const r=await fetch(path);if(!r.ok){say('Error '+r.status+': '+(await r.text()),'err');return null}return r.json()}
+document.getElementById('t').onclick=()=>{kind='table';mode='start';say('Describe the table you want to ingest, in your own words.','sys')};
+document.getElementById('s').onclick=()=>{kind='space';mode='start';say('Describe the Genie space: which tables, and the 3 charts you want to see. Example: sales and stock, with sales by month, sales by city and the 10 products with the lowest stock.','sys')};
+function show(v){sid=v.session;if(v.problems)say('Problems: '+v.problems.join('; '),'err');if(v.error)say(v.error,'err');
  if(v.status==='collecting'&&v.question){mode='answer';say(v.question.text)}
  else if(v.status==='draft'){mode='approve';say(JSON.stringify(v.request,null,2));say('To authorize the next step, type exactly: '+v.approval_phrase)}
  else if(v.status==='approved'){mode='done';say('Approved by '+v.request.approval.by+'. Asking the change agent to open a pull request...');
-  call('/change/propose',{session:sid}).then(c=>{if(c)say('Pull request opened (not merged): '+c.pr_url+'\\nBranch: '+c.branch)})}}
-document.getElementById('go').onclick=async()=>{const t=inp.value.trim();if(!t||mode==='done')return;inp.value='';say('> '+t);
- const v=mode==='start'?await call('/intake/start',{text:t}):mode==='answer'?await call('/intake/answer',{session:sid,value:t}):await call('/intake/approve',{session:sid,value:t});
+  call('/change/propose',{session:sid}).then(c=>{if(c){pr=c.pr_url.split('/').pop();say('Pull request opened (not merged): '+c.pr_url+'\\nBranch: '+c.branch+'\\n\\nNext: the rules check runs on GitHub. When it is green, type: test '+pr,'sys')}})}}
+async function poll(path,label){for(let i=0;i<60;i++){const s=await get(path);if(!s)return;if(s.status!=='running'){say(label+': '+s.status.toUpperCase()+' - '+s.detail+'\\nComment on the pull request: '+s.comment,s.status==='passed'?'sys':'err');return}
+ await new Promise(r=>setTimeout(r,10000))}say(label+': still running, ask again later','err')}
+async function command(t){let m=t.match(/^test\\s+(\\d+)$/i);
+ if(m){say('Starting the test run for pull request '+m[1]+' (test environment only)...');const r=await call('/test/run',{pr:+m[1]});if(r)await poll('/test/status/'+r.run_id,'Test run');return true}
+ m=t.match(/^promote\\s+(\\d+)\\s+(.+)$/i);
+ if(m){say('Asking the promotion agent for pull request '+m[1]+' (it checks the merge, the test and your phrase)...');const r=await call('/promote/run',{pr:+m[1],phrase:m[2]});if(r)await poll('/promote/status/'+r.run_id,'Production run');return true}
+ return false}
+document.getElementById('go').onclick=async()=>{const t=inp.value.trim();if(!t)return;inp.value='';say('> '+t);
+ if(await command(t))return;
+ if(mode==='pick'||mode==='done'){say('Pick what you need with one of the buttons above.','sys');return}
+ const base=kind==='space'?'/space/':'/intake/';
+ const v=mode==='start'?await call(base+'start',{text:t}):mode==='answer'?await call(base+'answer',{session:sid,value:t}):await call(base+'approve',{session:sid,value:t});
  if(v)show(v)};
 inp.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('go').click()});
 </script>"""

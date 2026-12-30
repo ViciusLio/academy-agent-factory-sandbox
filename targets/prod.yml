@@ -29,3 +29,32 @@ targets:
                 environment_version: "2"
                 dependencies:
                   - pyyaml
+
+        promote_space:
+          name: promote_space_${bundle.target}
+          parameters:
+            - name: space_b64
+              default: ""
+          tasks:
+            - task_key: make_space
+              spark_python_task:
+                python_file: ../src/make_space.py
+                parameters:
+                  - --catalog
+                  - ${var.catalog}
+                  - --schema
+                  - ${resources.schemas.factory.name}
+                  - --target
+                  - ${bundle.target}
+                  - --libdir
+                  - ${workspace.file_path}/src
+                  - --space-b64
+                  - "{{job.parameters.space_b64}}"
+              environment_key: default
+          environments:
+            - environment_key: default
+              spec:
+                environment_version: "2"
+                dependencies:
+                  - pyyaml
+                  - databricks-sdk
