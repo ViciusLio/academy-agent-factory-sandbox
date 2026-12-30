@@ -6,3 +6,5 @@ env:
     valueFrom: "github-token"
   - name: GITHUB_REPO
     value: "ViciusLio/academy-agent-factory-sandbox"
+  - name: TEST_JOB_ID
+    valueFrom: "test-job"

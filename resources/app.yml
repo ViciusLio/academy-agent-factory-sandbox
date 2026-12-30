@@ -16,3 +16,8 @@ resources:
             scope: agent-factory
             key: github_token
             permission: READ
+        # Role 4 may only START this one job (it runs as the bundle deployer, in the test target).
+        - name: test-job
+          job:
+            id: ${resources.jobs.test_card.id}
+            permission: CAN_MANAGE_RUN
