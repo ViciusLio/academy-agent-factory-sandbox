@@ -1,0 +1,25 @@
+name: dashboard_vendite_e_scorte
+title: Dashboard vendite e scorte
+owner: sales
+description: "Visualizza le vendite mensili, le vendite per citt\xE0 e i 10 prodotti\
+  \ con meno scorta."
+tables:
+- product_stock
+- sales
+charts:
+- title: Vendite per mese
+  kind: line
+  sql: SELECT DATE_TRUNC('month', sale_date) AS month, SUM(amount) AS total_sales
+    FROM {schema}.sales GROUP BY month ORDER BY month
+  x: month
+  y: total_sales
+- title: "Vendite per citt\xE0"
+  kind: bar
+  sql: SELECT city, SUM(amount) AS total_sales FROM {schema}.sales GROUP BY city ORDER
+    BY total_sales DESC
+  x: city
+  y: total_sales
+- title: 10 prodotti con meno scorta
+  kind: table
+  sql: SELECT sku, quantity FROM {schema}.product_stock ORDER BY quantity ASC LIMIT
+    10
