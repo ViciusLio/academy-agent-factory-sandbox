@@ -1,0 +1,23 @@
+id: req-20261230-sales
+status: approved
+requested_by: viciuslios@gmail.com
+created: '2026-12-30T14:03:47Z'
+source:
+  name: sales
+  owner: team vendite
+  description: le vendite del negozio
+  rows: 300
+  key: sale_id
+  contains_personal_data: false
+  columns:
+  - name: sale_id
+    type: int
+  - name: sale_date
+    type: date
+  - name: city
+    type: string
+  - name: amount
+    type: double
+approval:
+  by: viciuslios@gmail.com
+  at: '2026-12-30T14:03:47Z'
