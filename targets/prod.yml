@@ -6,6 +6,10 @@ targets:
       jobs:
         promote_card:
           name: promote_card_${bundle.target}
+          # The test App starts this job on a human's typed phrase. Declared here because every bundle deploy rewrites the job's access list.
+          permissions:
+            - level: CAN_MANAGE_RUN
+              service_principal_name: ${var.app_sp}
           parameters:
             - name: card_b64
               default: ""
@@ -32,6 +36,10 @@ targets:
 
         promote_space:
           name: promote_space_${bundle.target}
+          # The test App starts this job on a human's typed phrase. Declared here because every bundle deploy rewrites the job's access list.
+          permissions:
+            - level: CAN_MANAGE_RUN
+              service_principal_name: ${var.app_sp}
           parameters:
             - name: space_b64
               default: ""
@@ -61,6 +69,10 @@ targets:
 
         promote_dashboard:
           name: promote_dashboard_${bundle.target}
+          # The test App starts this job on a human's typed phrase. Declared here because every bundle deploy rewrites the job's access list.
+          permissions:
+            - level: CAN_MANAGE_RUN
+              service_principal_name: ${var.app_sp}
           parameters:
             - name: dashboard_b64
               default: ""

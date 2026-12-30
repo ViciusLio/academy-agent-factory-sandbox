@@ -8,6 +8,9 @@ targets:
         # The factory App starts it; it never reads the card from the bundle files.
         test_card:
           name: test_card_${bundle.target}
+          permissions:
+            - level: CAN_MANAGE_RUN
+              service_principal_name: ${resources.apps.factory_app.service_principal_client_id}
           parameters:
             - name: card_b64
               default: ""
@@ -35,6 +38,9 @@ targets:
         # Role 4 for a Genie space card: runs the 3 example queries in the test schema, then creates/updates the space "[test] <title>".
         test_space:
           name: test_space_${bundle.target}
+          permissions:
+            - level: CAN_MANAGE_RUN
+              service_principal_name: ${resources.apps.factory_app.service_principal_client_id}
           parameters:
             - name: space_b64
               default: ""
@@ -65,6 +71,9 @@ targets:
         # Role 4 for a dashboard card: runs the 3 queries in the test schema, then builds and publishes "[test] <title>".
         test_dashboard:
           name: test_dashboard_${bundle.target}
+          permissions:
+            - level: CAN_MANAGE_RUN
+              service_principal_name: ${resources.apps.factory_app.service_principal_client_id}
           parameters:
             - name: dashboard_b64
               default: ""
