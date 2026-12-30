@@ -16,6 +16,8 @@ from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import change_lib as C  # noqa: E402
+import dashboard_flow as DF  # noqa: E402
+import status_lib as ST  # noqa: E402
 import intake_flow as F  # noqa: E402
 import promote_lib as PL  # noqa: E402
 import space_flow as SF  # noqa: E402
@@ -53,14 +55,14 @@ def ask_model(text, system=None, max_tokens=400):
 def mine(request, session_id):
     s = SESSIONS.get(session_id)
     if not s or s["requested_by"] != who(request):
-        raise HTTPException(404, "session not found")
+        raise HTTPException(404, "sessione non trovata")
     return s
 
 
 def github():
     token = os.getenv("GITHUB_TOKEN", "").strip()
     if not token:
-        raise HTTPException(503, "GitHub token is not configured for this app")
+        raise HTTPException(503, "il token GitHub non è configurato per questa App")
     return C.GitHubRepo(token, os.environ["GITHUB_REPO"])
 
 
@@ -75,7 +77,7 @@ class Value(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "app": "agent-factory", "roles_ready": ["intake", "change", "test", "promote"], "model_configured": bool(os.getenv("INTAKE_MODEL")), "github_configured": bool(os.getenv("GITHUB_TOKEN"))}
+    return {"status": "ok", "app": "agent-factory", "roles_ready": ["intake", "change", "test", "promote"], "request_kinds": ["table", "space", "dashboard"], "model_configured": bool(os.getenv("INTAKE_MODEL")), "github_configured": bool(os.getenv("GITHUB_TOKEN"))}
 
 
 @app.post("/intake/start")
@@ -113,7 +115,7 @@ def space_start(body: Text, request: Request):
         SESSIONS.pop(next(iter(SESSIONS)))
     cards = github().source_cards()
     if not cards:
-        raise HTTPException(409, "no table has been ingested through the factory yet")
+        raise HTTPException(409, "nessuna tabella è stata ancora caricata con la fabbrica")
     s = SF.new_session(who(request))
     SESSIONS[s["id"]] = s
     return SF.submit_text(s, body.text[:2000], space_model, cards)
@@ -123,7 +125,7 @@ def space_start(body: Text, request: Request):
 def space_answer(body: Value, request: Request):
     s = mine(request, body.session)
     if s.get("kind") != "space":
-        raise HTTPException(400, "not a space session")
+        raise HTTPException(400, "non è una sessione per un agente Genie")
     try:
         return SF.answer(s, body.value[:500], space_model, github().source_cards())
     except ValueError as e:
@@ -134,11 +136,62 @@ def space_answer(body: Value, request: Request):
 def space_approve(body: Value, request: Request):
     s = mine(request, body.session)
     if s.get("kind") != "space":
-        raise HTTPException(400, "not a space session")
+        raise HTTPException(400, "non è una sessione per un agente Genie")
     try:
         return SF.approve(s, body.value, who(request))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.post("/dashboard/start")
+def dashboard_start(body: Text, request: Request):
+    if len(SESSIONS) >= MAX_SESSIONS:
+        SESSIONS.pop(next(iter(SESSIONS)))
+    cards = github().source_cards()
+    if not cards:
+        raise HTTPException(409, "nessuna tabella è stata ancora caricata con la fabbrica")
+    s = DF.new_session(who(request))
+    SESSIONS[s["id"]] = s
+    return DF.submit_text(s, body.text[:2000], space_model, cards)
+
+
+@app.post("/dashboard/answer")
+def dashboard_answer(body: Value, request: Request):
+    s = mine(request, body.session)
+    if s.get("kind") != "dashboard":
+        raise HTTPException(400, "non è una sessione per una dashboard")
+    try:
+        return DF.answer(s, body.value[:500], space_model, github().source_cards())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/dashboard/approve")
+def dashboard_approve(body: Value, request: Request):
+    s = mine(request, body.session)
+    if s.get("kind") != "dashboard":
+        raise HTTPException(400, "non è una sessione per una dashboard")
+    try:
+        return DF.approve(s, body.value, who(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/board")
+def board():
+    """One row per agent pull request, with its stage read from GitHub only (so it survives an App restart)."""
+    gh = github()
+    rows = []
+    for p in gh.agent_pulls():
+        try:
+            comments = gh.comments(p["number"])
+            rules = None if p["merged"] else gh.rules_state(p["head_sha"])
+            st = ST.stage(p, rules, comments)
+        except Exception as e:  # noqa: BLE001
+            st = {"stage": "unknown", "label": f"could not read GitHub ({type(e).__name__})", "action": None}
+        req_id = p["title"].rsplit("(", 1)[-1].rstrip(")") if "(" in p["title"] else ""
+        rows.append({"pr": p["number"], "title": p["title"], "kind": ST.kind_of_title(p["title"]), "request_id": req_id, "url": p["url"], **st})
+    return {"rows": rows}
 
 
 class PR(BaseModel):
@@ -164,11 +217,14 @@ def test_run(body: PR, request: Request):
         raise HTTPException(409, str(e))
     except Exception as e:  # noqa: BLE001 - GitHub errors (for example 404 for an unknown PR) must not become a bare 500
         code = getattr(getattr(e, "response", None), "status_code", None)
-        raise HTTPException(404 if code == 404 else 502, f"could not read the pull request from GitHub (status {code}, {type(e).__name__})")
+        raise HTTPException(404 if code == 404 else 502, f"non riesco a leggere la pull request da GitHub (stato {code}, {type(e).__name__})")
     for rid, r in RUNS.items():
         if r["pr"] == body.pr and r["sha"] == sha:
             return {"run_id": rid, "reused": True}
-    if T.kind_of(card) == "space":
+    kind = T.kind_of(card)
+    if kind == "dashboard":
+        job_id, param = int(os.environ["TEST_DASHBOARD_JOB_ID"]), "dashboard_b64"
+    elif kind == "space":
         job_id, param = int(os.environ["TEST_SPACE_JOB_ID"]), "space_b64"
     else:
         job_id, param = int(os.environ["TEST_JOB_ID"]), "card_b64"
@@ -181,7 +237,7 @@ def test_run(body: PR, request: Request):
 def test_status(run_id: int):
     r = RUNS.get(run_id)
     if not r:
-        raise HTTPException(404, "unknown run")
+        raise HTTPException(404, "esecuzione sconosciuta")
     run = workspace().jobs.get_run(run_id)
     life = run.state.life_cycle_state.value if run.state and run.state.life_cycle_state else "UNKNOWN"
     res = run.state.result_state.value if run.state and run.state.result_state else None
@@ -209,11 +265,14 @@ def promote_run(body: Promote, request: Request):
         raise HTTPException(409, str(e))
     except Exception as e:  # noqa: BLE001
         code = getattr(getattr(e, "response", None), "status_code", None)
-        raise HTTPException(404 if code == 404 else 502, f"could not read the pull request from GitHub (status {code}, {type(e).__name__})")
+        raise HTTPException(404 if code == 404 else 502, f"non riesco a leggere la pull request da GitHub (stato {code}, {type(e).__name__})")
     for rid, r in PROMOS.items():
         if r["pr"] == body.pr and r["sha"] == sha:
             return {"run_id": rid, "reused": True}
-    if T.kind_of(card) == "space":
+    kind = T.kind_of(card)
+    if kind == "dashboard":
+        job_id, param = int(os.environ["PROMOTE_DASHBOARD_JOB_ID"]), "dashboard_b64"
+    elif kind == "space":
         job_id, param = int(os.environ["PROMOTE_SPACE_JOB_ID"]), "space_b64"
     else:
         job_id, param = int(os.environ["PROMOTE_JOB_ID"]), "card_b64"
@@ -226,7 +285,7 @@ def promote_run(body: Promote, request: Request):
 def promote_status(run_id: int):
     r = PROMOS.get(run_id)
     if not r:
-        raise HTTPException(404, "unknown run")
+        raise HTTPException(404, "esecuzione sconosciuta")
     run = workspace().jobs.get_run(run_id)
     life = run.state.life_cycle_state.value if run.state and run.state.life_cycle_state else "UNKNOWN"
     res = run.state.result_state.value if run.state and run.state.result_state else None
@@ -246,7 +305,7 @@ def propose(body: Session, request: Request):
     """Role 2: only for an approved request of the caller's own session. Opens a pull request; never merges."""
     s = mine(request, body.session)
     if s["status"] != "approved":
-        raise HTTPException(400, "the request is not approved")
+        raise HTTPException(400, "la richiesta non è approvata")
     if s.get("change"):
         return s["change"]
     try:
@@ -256,41 +315,62 @@ def propose(body: Session, request: Request):
     return s["change"]
 
 
-PAGE = """<!doctype html><meta charset=utf-8><title>Agent factory</title>
-<style>body{font:15px system-ui;max-width:760px;margin:2rem auto;padding:0 1rem}pre{background:#f4f4f4;padding:.7rem;overflow:auto;white-space:pre-wrap}
-input{width:100%;padding:.5rem;box-sizing:border-box}button{padding:.5rem 1rem;margin:.5rem .5rem 0 0}.err{color:#b00}.sys{background:#eef3fb}</style>
-<h2>Agent factory</h2>
-<p>What do you need? <button id=t>A new table</button><button id=s>A Genie space on existing tables</button></p>
-<p><small>Later, in the same box: <code>test 7</code> runs pull request 7 in the test environment; after a human merged it,
-<code>promote 7 promuovo &lt;request id&gt;</code> sends it to production.</small></p>
-<div id=out></div><input id=in autofocus placeholder="Pick what you need above, then describe it in your own words"><button id=go>Send</button>
+PAGE = r"""<!doctype html><html lang=it><meta charset=utf-8><title>Fabbrica di agenti</title>
+<style>body{font:15px system-ui;max-width:900px;margin:1.5rem auto;padding:0 1rem;color:#14213d}h2{margin:.2rem 0}h3{margin:1.2rem 0 .4rem}
+table{border-collapse:collapse;width:100%}td,th{padding:.45rem .5rem;border-bottom:1px solid #dde;text-align:left;vertical-align:top}th{font-size:.8rem;color:#567}
+button{padding:.4rem .9rem;margin:.2rem .4rem .2rem 0;cursor:pointer}pre{background:#f4f4f4;padding:.7rem;overflow:auto;white-space:pre-wrap;margin:.4rem 0}
+.err{color:#b00}.sys{background:#eef3fb}.tag{display:inline-block;padding:.05rem .5rem;border-radius:1rem;background:#e6ecf7;font-size:.8rem}
+.ok{background:#dff3e3}.bad{background:#fbe0e0}input{width:100%;padding:.5rem;box-sizing:border-box}#wiz{display:none;border:1px solid #c8d3ea;border-radius:.4rem;padding:.7rem;margin:.6rem 0}
+.k{font-size:.8rem;color:#567}</style>
+<h2>Fabbrica di agenti</h2>
+<p class=k>Ogni richiesta passa da cinque ruoli: raccolta, modifica (pull request), regole, test, promozione. Una persona approva scrivendo una frase e unisce su GitHub.</p>
+<h3>Nuova richiesta</h3>
+<div><button id=t>Una tabella</button><button id=s>Un agente Genie (chat sui dati)</button><button id=d>Una dashboard (3 grafici fissi)</button></div>
+<div id=wiz><div id=out></div><input id=in placeholder=""><button id=go>Invia</button><button id=cancel>Annulla</button></div>
+<h3>Richieste <button id=refresh>Aggiorna</button></h3>
+<div id=msg class=k></div>
+<table><thead><tr><th>PR</th><th>Cosa</th><th>A che punto è</th><th>Prossimo passo</th></tr></thead><tbody id=rows></tbody></table>
 <script>
-let sid=null,mode='pick',kind=null,pr=null;const out=document.getElementById('out'),inp=document.getElementById('in');
+let sid=null,mode='idle',base=null;const out=document.getElementById('out'),inp=document.getElementById('in'),wiz=document.getElementById('wiz'),msg=document.getElementById('msg');
+const INTRO={table:'Descrivi con parole tue la tabella che vuoi caricare.',
+ space:'Descrivi l\'agente Genie: quali tabelle, e le domande che farà la gente. Esempio: vendite e magazzino, con le vendite per mese, le vendite per città e i 10 prodotti con meno scorta.',
+ dashboard:'Descrivi la dashboard: quali tabelle e i 3 grafici che vuoi. Esempio: vendite e magazzino, con le vendite per mese, le vendite per città e i 10 prodotti con meno scorta.'};
+const BASE={table:'/intake/',space:'/space/',dashboard:'/dashboard/'};
 function say(t,c){const p=document.createElement('pre');if(c)p.className=c;p.textContent=t;out.appendChild(p)}
-async function call(path,body){const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
- if(!r.ok){say('Error '+r.status+': '+(await r.text()),'err');return null}return r.json()}
-async function get(path){const r=await fetch(path);if(!r.ok){say('Error '+r.status+': '+(await r.text()),'err');return null}return r.json()}
-document.getElementById('t').onclick=()=>{kind='table';mode='start';say('Describe the table you want to ingest, in your own words.','sys')};
-document.getElementById('s').onclick=()=>{kind='space';mode='start';say('Describe the Genie space: which tables, and the 3 charts you want to see. Example: sales and stock, with sales by month, sales by city and the 10 products with the lowest stock.','sys')};
-function show(v){sid=v.session;if(v.problems)say('Problems: '+v.problems.join('; '),'err');if(v.error)say(v.error,'err');
+function note(t,c){msg.textContent=t;msg.className=c||'k'}
+async function call(path,body){try{const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ if(!r.ok){note('Errore '+r.status+': '+(await r.text()),'err');return null}return r.json()}catch(e){note('Errore di rete: '+e,'err');return null}}
+async function get(path){try{const r=await fetch(path);if(!r.ok){note('Errore '+r.status+': '+(await r.text()),'err');return null}return r.json()}catch(e){note('Errore di rete: '+e,'err');return null}}
+function begin(k){base=BASE[k];mode='start';sid=null;out.innerHTML='';wiz.style.display='block';inp.placeholder='La tua risposta';say(INTRO[k],'sys');inp.focus()}
+document.getElementById('t').onclick=()=>begin('table');document.getElementById('s').onclick=()=>begin('space');document.getElementById('d').onclick=()=>begin('dashboard');
+document.getElementById('cancel').onclick=()=>{wiz.style.display='none';mode='idle'};
+function show(v){sid=v.session;if(v.problems)say('Problemi: '+v.problems.join('; '),'err');if(v.error)say(v.error,'err');
  if(v.status==='collecting'&&v.question){mode='answer';say(v.question.text)}
- else if(v.status==='draft'){mode='approve';say(JSON.stringify(v.request,null,2));say('To authorize the next step, type exactly: '+v.approval_phrase)}
- else if(v.status==='approved'){mode='done';say('Approved by '+v.request.approval.by+'. Asking the change agent to open a pull request...');
-  call('/change/propose',{session:sid}).then(c=>{if(c){pr=c.pr_url.split('/').pop();say('Pull request opened (not merged): '+c.pr_url+'\\nBranch: '+c.branch+'\\n\\nNext: the rules check runs on GitHub. When it is green, type: test '+pr,'sys')}})}}
-async function poll(path,label){for(let i=0;i<60;i++){const s=await get(path);if(!s)return;if(s.status!=='running'){say(label+': '+s.status.toUpperCase()+' - '+s.detail+'\\nComment on the pull request: '+s.comment,s.status==='passed'?'sys':'err');return}
- await new Promise(r=>setTimeout(r,10000))}say(label+': still running, ask again later','err')}
-async function command(t){let m=t.match(/^test\\s+(\\d+)$/i);
- if(m){say('Starting the test run for pull request '+m[1]+' (test environment only)...');const r=await call('/test/run',{pr:+m[1]});if(r)await poll('/test/status/'+r.run_id,'Test run');return true}
- m=t.match(/^promote\\s+(\\d+)\\s+(.+)$/i);
- if(m){say('Asking the promotion agent for pull request '+m[1]+' (it checks the merge, the test and your phrase)...');const r=await call('/promote/run',{pr:+m[1],phrase:m[2]});if(r)await poll('/promote/status/'+r.run_id,'Production run');return true}
- return false}
-document.getElementById('go').onclick=async()=>{const t=inp.value.trim();if(!t)return;inp.value='';say('> '+t);
- if(await command(t))return;
- if(mode==='pick'||mode==='done'){say('Pick what you need with one of the buttons above.','sys');return}
- const base=kind==='space'?'/space/':'/intake/';
- const v=mode==='start'?await call(base+'start',{text:t}):mode==='answer'?await call(base+'answer',{session:sid,value:t}):await call(base+'approve',{session:sid,value:t});
- if(v)show(v)};
+ else if(v.status==='draft'){mode='approve';say(JSON.stringify(v.request,null,2));say('Per autorizzare il passo successivo scrivi esattamente: '+v.approval_phrase);inp.placeholder='Scrivi qui la frase'}
+ else if(v.status==='approved'){mode='done';say('Approvata da '+v.request.approval.by+'. Apro una pull request...');
+  call('/change/propose',{session:sid}).then(c=>{if(c){say('Pull request aperta (non unita): '+c.pr_url+'\nLa richiesta ora compare nella tabella qui sotto.','sys');load()}})}}
+document.getElementById('go').onclick=async()=>{const t=inp.value.trim();if(!t||mode==='idle'||mode==='done')return;inp.value='';say('> '+t);
+ const v=mode==='start'?await call(base+'start',{text:t}):mode==='answer'?await call(base+'answer',{session:sid,value:t}):await call(base+'approve',{session:sid,value:t});if(v)show(v)};
 inp.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('go').click()});
+async function poll(path,label){for(let i=0;i<90;i++){const s=await get(path);if(!s)return;if(s.status!=='running'){note(label+': '+(s.status==='passed'?'SUPERATO. Il risultato è anche scritto come commento sulla pull request.':'FALLITO. Guarda il commento sulla pull request.'),s.status==='passed'?'k':'err');load();return}
+ note(label+': in corso... (da pochi secondi a qualche minuto)');await new Promise(r=>setTimeout(r,8000))}note(label+': ancora in corso, premi Aggiorna più tardi','err')}
+async function doTest(pr){note('Avvio il test della pull request '+pr+' (solo ambiente di test)...');const r=await call('/test/run',{pr});if(r)poll('/test/status/'+r.run_id,'Test')}
+async function doPromote(pr,rid){const ph=prompt('Per promuovere in produzione scrivi esattamente:\npromuovo '+rid);if(!ph)return;note('Chiedo all\'agente di promozione (controlla unione, test e frase)...');
+ const r=await call('/promote/run',{pr,phrase:ph});if(r)poll('/promote/status/'+r.run_id,'Produzione')}
+function cell(t){const d=document.createElement('td');if(typeof t==='string')d.textContent=t;else d.appendChild(t);return d}
+function btn(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
+function link(url,label){const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=label;return a}
+async function load(){const d=await get('/board');if(!d)return;const tb=document.getElementById('rows');tb.innerHTML='';
+ if(!d.rows.length){tb.appendChild(document.createElement('tr')).appendChild(cell('Ancora nessuna richiesta.'));return}
+ for(const r of d.rows){const tr=document.createElement('tr');tr.appendChild(cell(link(r.url,'#'+r.pr)));
+  const w=document.createElement('div');w.textContent=r.title.replace(/ \(req-.*\)$/,'');const k=document.createElement('span');k.className='tag';k.textContent=({table:'tabella',space:'agente Genie',dashboard:'dashboard'})[r.kind]||r.kind;w.appendChild(document.createElement('br'));w.appendChild(k);tr.appendChild(cell(w));
+  const s=document.createElement('span');s.className='tag '+(r.stage==='promoted'?'ok':/failed|untested/.test(r.stage)?'bad':'');s.textContent=r.label;tr.appendChild(cell(s));
+  const a=document.createElement('td');
+  if(r.action==='test')a.appendChild(btn('Esegui il test',()=>doTest(r.pr)));
+  else if(r.action==='promote')a.appendChild(btn('Promuovi in produzione',()=>doPromote(r.pr,r.request_id)));
+  else if(r.action==='open')a.appendChild(link(r.url,'Apri su GitHub'));
+  tr.appendChild(a);tb.appendChild(tr)}}
+document.getElementById('refresh').onclick=load;load();
 </script>"""
 
 
