@@ -14,7 +14,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--catalog", required=True)
     p.add_argument("--schema", required=True)
-    p.add_argument("--sources", required=True)
+    p.add_argument("--sources", default="")
+    p.add_argument("--card-b64", default="", help="ingest ONLY this card (base64 of its JSON), used by the test role")
     # On serverless the script is run with exec(), so __file__ does not exist: the bundle passes the folder explicitly.
     p.add_argument("--libdir", required=True)
     a = p.parse_args()
@@ -22,13 +23,23 @@ def main():
     from sources_lib import check_card, make_rows
 
     cards = []
-    for path in sorted(glob.glob(os.path.join(a.sources, "*.yml"))):
-        with open(path, encoding="utf-8") as f:
-            card = yaml.safe_load(f)
+    if a.card_b64:
+        import base64
+        import json
+
+        card = json.loads(base64.b64decode(a.card_b64).decode("utf-8"))
         problems = check_card(card)
         if problems:
-            raise SystemExit(f"{os.path.basename(path)}: {problems}")
+            raise SystemExit(f"card: {problems}")
         cards.append(card)
+    else:
+        for path in sorted(glob.glob(os.path.join(a.sources, "*.yml"))):
+            with open(path, encoding="utf-8") as f:
+                card = yaml.safe_load(f)
+            problems = check_card(card)
+            if problems:
+                raise SystemExit(f"{os.path.basename(path)}: {problems}")
+            cards.append(card)
     if not cards:
         raise SystemExit("no source cards found")
 

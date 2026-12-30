@@ -17,6 +17,7 @@ from pydantic import BaseModel
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import change_lib as C  # noqa: E402
 import intake_flow as F  # noqa: E402
+import trial_lib as T  # noqa: E402
 from intake_lib import MODEL_SYSTEM  # noqa: E402
 
 app = FastAPI(title="Agent factory")
@@ -72,7 +73,7 @@ class Value(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "app": "agent-factory", "roles_ready": ["intake", "change"], "model_configured": bool(os.getenv("INTAKE_MODEL")), "github_configured": bool(os.getenv("GITHUB_TOKEN"))}
+    return {"status": "ok", "app": "agent-factory", "roles_ready": ["intake", "change", "test"], "model_configured": bool(os.getenv("INTAKE_MODEL")), "github_configured": bool(os.getenv("GITHUB_TOKEN"))}
 
 
 @app.post("/intake/start")
@@ -98,6 +99,53 @@ def approve(body: Value, request: Request):
         return F.approve(mine(request, body.session), body.value, who(request))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+class PR(BaseModel):
+    pr: int
+
+
+RUNS = {}  # run_id -> {pr, sha, card, comment}
+
+
+def workspace():
+    from databricks.sdk import WorkspaceClient
+
+    return WorkspaceClient()
+
+
+@app.post("/test/run")
+def test_run(body: PR, request: Request):
+    """Role 4: re-vets the PR with the role-3 rules, then starts the test job for the card in it. Test target only."""
+    gh = github()
+    try:
+        card, sha = T.vet_pr(gh, body.pr)
+    except C.Refused as e:
+        raise HTTPException(409, str(e))
+    except Exception as e:  # noqa: BLE001 - GitHub errors (for example 404 for an unknown PR) must not become a bare 500
+        code = getattr(getattr(e, "response", None), "status_code", None)
+        raise HTTPException(404 if code == 404 else 502, f"could not read the pull request from GitHub (status {code})")
+    for rid, r in RUNS.items():
+        if r["pr"] == body.pr and r["sha"] == sha:
+            return {"run_id": rid, "reused": True}
+    job_id = int(os.environ["TEST_JOB_ID"])
+    run = workspace().jobs.run_now(job_id=job_id, job_parameters={"card_b64": T.card_param(card)})
+    RUNS[run.run_id] = {"pr": body.pr, "sha": sha, "card": card, "comment": None, "requested_by": who(request)}
+    return {"run_id": run.run_id, "reused": False}
+
+
+@app.get("/test/status/{run_id}")
+def test_status(run_id: int):
+    r = RUNS.get(run_id)
+    if not r:
+        raise HTTPException(404, "unknown run")
+    run = workspace().jobs.get_run(run_id)
+    life = run.state.life_cycle_state.value if run.state and run.state.life_cycle_state else "UNKNOWN"
+    res = run.state.result_state.value if run.state and run.state.result_state else None
+    status, detail = T.verdict(life, res)
+    if status in ("passed", "failed") and not r["comment"]:
+        r["comment"] = github().comment(r["pr"], T.comment_text(r["card"], r["sha"], run_id, status, detail, run.run_page_url))
+    return {"status": status, "detail": detail, "comment": r["comment"], "pr": r["pr"]}
 
 
 class Session(BaseModel):

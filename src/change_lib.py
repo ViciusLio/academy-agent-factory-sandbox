@@ -124,3 +124,34 @@ class GitHubRepo:
         r = self._r("POST", "/pulls", json={"title": title, "head": branch, "base": self.default_branch(), "body": body})
         r.raise_for_status()
         return r.json()["html_url"]
+
+    # --- used by role 4 (read the PR, comment on it) ---
+    def pr(self, number):
+        r = self._r("GET", f"/pulls/{int(number)}")
+        r.raise_for_status()
+        j = r.json()
+        return {"state": j["state"], "merged": bool(j.get("merged")), "head_ref": j["head"]["ref"], "head_sha": j["head"]["sha"], "base_sha": j["base"]["sha"]}
+
+    def pr_files(self, number):
+        code = {"added": "A", "modified": "M", "removed": "D", "renamed": "R", "changed": "M", "copied": "C"}
+        out, page = [], 1
+        while True:
+            r = self._r("GET", f"/pulls/{int(number)}/files", params={"per_page": 100, "page": page})
+            r.raise_for_status()
+            batch = r.json()
+            out += [(code.get(f["status"], "?"), f["filename"]) for f in batch]
+            if len(batch) < 100:
+                return out
+            page += 1
+
+    def file_at(self, path, ref):
+        import base64
+
+        r = self._r("GET", f"/contents/{path}", params={"ref": ref})
+        r.raise_for_status()
+        return base64.b64decode(r.json()["content"]).decode("utf-8")
+
+    def comment(self, number, text):
+        r = self._r("POST", f"/issues/{int(number)}/comments", json={"body": text})
+        r.raise_for_status()
+        return r.json()["html_url"]
