@@ -30,3 +30,4 @@ targets:
       schema: factory_prod
     workspace:
       root_path: ~/.bundle/${bundle.name}/prod
+# negative test, will be closed
