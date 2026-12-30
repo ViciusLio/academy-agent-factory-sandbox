@@ -7,7 +7,7 @@ Rules for a PR whose head branch starts with `agent/`:
  4. the source card in the request is the same as the file in sources/ and passes check_card (the job's own check).
 PRs from other branches are human PRs: these rules do not apply (branch protection and CODEOWNERS are for them).
 
-This file runs from the BASE branch in the workflow (pull_request_target), so a PR cannot weaken it; it only reads the PR's files as data.
+In the workflow this file is taken from the BASE branch (not from the PR) and it only reads the PR's files as data.
 """
 
 import argparse
