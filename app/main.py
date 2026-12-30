@@ -17,7 +17,7 @@ from pydantic import BaseModel
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import change_lib as C  # noqa: E402
 import intake_flow as F  # noqa: E402
-import promote_lib as PR  # noqa: E402
+import promote_lib as PL  # noqa: E402
 import trial_lib as T  # noqa: E402
 from intake_lib import MODEL_SYSTEM  # noqa: E402
 
@@ -162,7 +162,7 @@ def promote_run(body: Promote, request: Request):
     """Role 5: needs a merged agent PR, a PASSED test for the same commit and the typed phrase. Starts the prod job (dedicated SP)."""
     gh = github()
     try:
-        card, request_id, sha = PR.vet_promotion(gh, body.pr, body.phrase)
+        card, request_id, sha = PL.vet_promotion(gh, body.pr, body.phrase)
     except C.Refused as e:
         raise HTTPException(409, str(e))
     except Exception as e:  # noqa: BLE001
@@ -188,7 +188,7 @@ def promote_status(run_id: int):
     status, detail = T.verdict(life, res)
     if status in ("passed", "failed") and not r["comment"]:
         r["comment"] = github().comment(
-            r["pr"], PR.comment_text(r["card"], r["request_id"], r["sha"], run_id, status, detail, r["by"], run.run_page_url))
+            r["pr"], PL.comment_text(r["card"], r["request_id"], r["sha"], run_id, status, detail, r["by"], run.run_page_url))
     return {"status": status, "detail": detail, "comment": r["comment"], "pr": r["pr"]}
 
 
