@@ -10,3 +10,9 @@ resources:
           serving_endpoint:
             name: databricks-qwen3-next-80b-a3b-instruct
             permission: CAN_QUERY
+        # Fine-grained GitHub token limited to the sandbox repository (Contents + Pull requests). Put by a human, never by an agent.
+        - name: github-token
+          secret:
+            scope: agent-factory
+            key: github_token
+            permission: READ

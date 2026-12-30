@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import change_lib as C  # noqa: E402
 import intake_flow as F  # noqa: E402
 from intake_lib import MODEL_SYSTEM  # noqa: E402
 
@@ -53,6 +54,13 @@ def mine(request, session_id):
     return s
 
 
+def github():
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(503, "GitHub token is not configured for this app")
+    return C.GitHubRepo(token, os.environ["GITHUB_REPO"])
+
+
 class Text(BaseModel):
     text: str
 
@@ -64,7 +72,7 @@ class Value(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "app": "agent-factory", "roles_ready": ["intake"], "model_configured": bool(os.getenv("INTAKE_MODEL"))}
+    return {"status": "ok", "app": "agent-factory", "roles_ready": ["intake", "change"], "model_configured": bool(os.getenv("INTAKE_MODEL")), "github_configured": bool(os.getenv("GITHUB_TOKEN"))}
 
 
 @app.post("/intake/start")
@@ -92,6 +100,25 @@ def approve(body: Value, request: Request):
         raise HTTPException(400, str(e))
 
 
+class Session(BaseModel):
+    session: str
+
+
+@app.post("/change/propose")
+def propose(body: Session, request: Request):
+    """Role 2: only for an approved request of the caller's own session. Opens a pull request; never merges."""
+    s = mine(request, body.session)
+    if s["status"] != "approved":
+        raise HTTPException(400, "the request is not approved")
+    if s.get("change"):
+        return s["change"]
+    try:
+        s["change"] = C.propose(s["request"], github())
+    except C.Refused as e:
+        raise HTTPException(409, str(e))
+    return s["change"]
+
+
 PAGE = """<!doctype html><meta charset=utf-8><title>Agent factory: intake</title>
 <style>body{font:15px system-ui;max-width:720px;margin:2rem auto;padding:0 1rem}pre{background:#f4f4f4;padding:.7rem;overflow:auto}
 input{width:100%;padding:.5rem;box-sizing:border-box}button{padding:.5rem 1rem;margin-top:.5rem}.err{color:#b00}</style>
@@ -105,7 +132,8 @@ async function call(path,body){const r=await fetch(path,{method:'POST',headers:{
 function show(v){sid=v.session;if(v.error)say(v.error,'err');
  if(v.status==='collecting'&&v.question){mode='answer';say(v.question.text)}
  else if(v.status==='draft'){mode='approve';say(JSON.stringify(v.request,null,2));say('To authorize the next step, type exactly: '+v.approval_phrase)}
- else if(v.status==='approved'){mode='done';say('Approved by '+v.request.approval.by+'.\\n'+JSON.stringify(v.request,null,2))}}
+ else if(v.status==='approved'){mode='done';say('Approved by '+v.request.approval.by+'. Asking the change agent to open a pull request...');
+  call('/change/propose',{session:sid}).then(c=>{if(c)say('Pull request opened (not merged): '+c.pr_url+'\\nBranch: '+c.branch)})}}
 document.getElementById('go').onclick=async()=>{const t=inp.value.trim();if(!t||mode==='done')return;inp.value='';say('> '+t);
  const v=mode==='start'?await call('/intake/start',{text:t}):mode==='answer'?await call('/intake/answer',{session:sid,value:t}):await call('/intake/approve',{session:sid,value:t});
  if(v)show(v)};
